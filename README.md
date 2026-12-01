@@ -1,30 +1,34 @@
 # AI Support Desk — Ticket Intake & Routing
 
+[English](README.md) | [Русский](README.ru.md)
+
 AI-powered customer support automation built with **n8n**, **Groq**, **PostgreSQL**, **PGVector**, **Cohere Embeddings**, **Google Sheets**, and **Telegram**.
 
-The system receives customer requests, classifies them using an LLM, assigns priorities, stores tickets, retrieves relevant information from a knowledge base, and routes AI-generated answers for human review.
+The system receives customer requests, classifies them using an LLM, assigns priorities, creates and updates support tickets, retrieves relevant information from a knowledge base, and routes AI-generated answers for human review.
 
 ## Overview
 
-The project demonstrates a practical AI automation pipeline for customer support.
+This project demonstrates a practical AI automation pipeline for customer support.
 
 Instead of allowing an LLM to answer every question without restrictions, the system uses a RAG pipeline with an additional evidence-checking step.
 
-When the knowledge base contains sufficient information, an AI-generated answer is prepared for human review.
+When the knowledge base contains sufficient information, an AI-generated answer is prepared and sent to a support employee for review.
 
-When the retrieved information is insufficient, the ticket is escalated for manual handling.
+When the retrieved information is insufficient, the ticket is routed for manual handling.
+
+The project also includes a separate error-handling workflow that sends execution failure notifications through Telegram.
 
 ## Key Features
 
-- **AI Classification** — categorizes incoming requests into payment, delivery, account, technical, or other.
+- **AI Ticket Classification** — categorizes incoming requests into payment, delivery, account, technical, or other.
 - **Priority Routing** — assigns low, medium, or high priority.
 - **Telegram Notifications** — notifies support staff about high- and medium-priority tickets.
 - **Ticket Management** — creates and updates tickets in Google Sheets.
 - **RAG Retrieval** — searches a PostgreSQL / PGVector knowledge base using Cohere embeddings.
-- **Evidence Checking** — checks whether retrieved context contains enough information to answer.
-- **AI Answer Generation** — generates answers using retrieved knowledge only.
+- **Evidence Checking** — evaluates whether retrieved context contains enough information to answer.
+- **AI Answer Generation** — generates answers using retrieved knowledge.
 - **Human Review** — sends prepared AI answers to a support employee.
-- **Manual Escalation** — routes questions without sufficient knowledge to a human.
+- **Manual Escalation** — routes questions to a human when the knowledge base does not provide sufficient evidence.
 - **Error Handling** — sends workflow execution error notifications through Telegram.
 
 ## Architecture
@@ -65,21 +69,38 @@ flowchart TD
 ```text
 n8n-ai-support-desk/
 ├── workflows/
-│   ├── support-desk.json
-│   ├── rag-knowledge-retrieval.json
-│   └── error-handler.json
+│   ├── AI Support Desk — Ticket Intake & Routing.json
+│   ├── RAG — 02 Retrieval Test.json
+│   └── AI Support Desk — Error Handler.json
 ├── screenshots/
+│   ├── 01-support-desk-overview.png
+│   ├── 02-rag-workflow.png
+│   └── 03-error-handler.png
 ├── README.md
 └── README.ru.md
 ```
 
+## Screenshots
+
+### Main Support Desk Workflow
+
+![Main Support Desk Workflow](screenshots/01-support-desk-overview.png)
+
+### RAG Knowledge Retrieval
+
+![RAG Workflow](screenshots/02-rag-workflow.png)
+
+### Error Handler
+
+![Error Handler Workflow](screenshots/03-error-handler.png)
+
 ## Workflows
 
-### 1. Support Desk — Main Workflow
+### 1. AI Support Desk — Ticket Intake & Routing
 
 The main workflow receives customer requests through a Webhook.
 
-The AI Agent extracts structured information:
+The AI Agent uses a structured output schema to extract:
 
 - Original customer message
 - Request category
@@ -89,39 +110,51 @@ The AI Agent extracts structured information:
 
 Supported categories:
 
-- `payment`
-- `delivery`
-- `account`
-- `technical`
-- `other`
+| Category | Description |
+|---|---|
+| `payment` | Payments, charges, and refunds |
+| `delivery` | Delivery, couriers, and order status |
+| `account` | Account access, registration, and passwords |
+| `technical` | Technical issues and service errors |
+| `other` | Requests outside the defined categories |
 
 Supported priorities:
 
-- `low`
-- `medium`
-- `high`
+| Priority | Description |
+|---|---|
+| `high` | Urgent or critical issues |
+| `medium` | Standard support requests |
+| `low` | General questions and informational requests |
 
 The request is routed by category and stored in Google Sheets.
 
 High- and medium-priority tickets generate Telegram notifications. Low-priority tickets do not trigger a priority alert.
 
-The main workflow then calls the RAG sub-workflow and updates the existing ticket with the result.
+The main workflow then calls the RAG sub-workflow and updates the existing ticket with the processing result.
 
 ### 2. RAG — Knowledge Retrieval
 
 The RAG workflow performs the following steps:
 
-1. Extracts the customer question.
+1. Extracts the customer question from the incoming request.
 2. Retrieves relevant documents from PostgreSQL / PGVector.
 3. Uses Cohere embeddings for semantic retrieval.
-4. Builds a context from the retrieved passages.
-5. Checks whether the context contains sufficient evidence.
-6. Generates an answer when the evidence is sufficient.
-7. Returns a fallback response when the evidence is insufficient.
+4. Filters knowledge records by their active status.
+5. Builds a context from the retrieved passages.
+6. Checks whether the context contains sufficient evidence.
+7. Generates an answer when the evidence is sufficient.
+8. Returns a fallback response when the evidence is insufficient.
+
+The evidence-checking step returns either `ANSWERABLE` or `UNANSWERABLE`.
 
 The answer-generation prompt is restricted to the retrieved context to reduce unsupported responses.
 
-### 3. Error Handler
+The workflow returns:
+
+- `answered` — an answer was generated from the available context.
+- `needs_human` — the available information was insufficient.
+
+### 3. AI Support Desk — Error Handler
 
 A separate workflow starts with an Error Trigger and sends execution failure details to Telegram.
 
@@ -183,13 +216,42 @@ To run the project, you need:
 
 The knowledge documents and database contents are not included in this repository. You must prepare and populate your own knowledge base before running RAG retrieval.
 
+## Google Sheets Structure
+
+The support ticket spreadsheet is expected to contain the following columns:
+
+| Column | Purpose |
+|---|---|
+| `date` | Ticket creation date |
+| `name` | Customer name |
+| `email` | Customer email |
+| `phone` | Customer phone |
+| `category` | Classified category |
+| `priority` | Assigned priority |
+| `summary` | Short ticket summary |
+| `message` | Original customer message |
+| `category_status` | Category routing status |
+| `ticket_id` | Unique ticket identifier |
+| `answer` | Generated or fallback answer |
+| `answer_status` | RAG processing result |
+| `retrieved_count` | Number of retrieved passages |
+| `approval_status` | Human review or escalation status |
+| `reviewed_at` | Review timestamp |
+| `reviewer_id` | Reviewer identifier |
+
+The Google Sheets nodes use automatic field mapping and ticket ID matching for updates. Check the column configuration after importing the workflows.
+
 ## Setup
 
 ### 1. Import Workflows
 
 Import the three JSON files into your n8n instance.
 
-Import the RAG workflow first, followed by the main Support Desk workflow and the Error Handler.
+Recommended import order:
+
+1. `RAG — 02 Retrieval Test.json`
+2. `AI Support Desk — Ticket Intake & Routing.json`
+3. `AI Support Desk — Error Handler.json`
 
 ### 2. Configure Credentials
 
@@ -203,37 +265,55 @@ Assign your own credentials to the relevant nodes:
 
 Credential references are intentionally omitted from the exported JSON files.
 
-### 3. Configure Google Sheets
+### 3. Configure PostgreSQL and PGVector
 
-Create a spreadsheet for support tickets and prepare the columns expected by the workflows.
+Install and enable the PGVector extension in PostgreSQL.
 
-Update both Google Sheets nodes with your own spreadsheet.
+Prepare the `technodom_knowledge` table and populate it with your own documents and embeddings.
+
+The RAG workflow uses the `status = active` metadata filter and retrieves up to three passages by default.
+
+Update the table configuration if your database uses a different schema or table name.
+
+### 4. Configure Google Sheets
+
+Create a spreadsheet for support tickets and prepare the columns listed above.
+
+Replace the `YOUR_GOOGLE_SHEET_ID` placeholder in the Google Sheets nodes.
 
 Make sure your Google Service Account has access to the spreadsheet.
 
-### 4. Configure Telegram
+Review the automatic mapping and matching column configuration in both Google Sheets nodes.
 
-Set your own Telegram Chat ID in the Telegram nodes and select your Telegram credentials.
+### 5. Configure Telegram
 
-### 5. Connect the RAG Workflow
+Replace the `YOUR_TELEGRAM_CHAT_ID` placeholder in the Telegram nodes.
+
+Select your own Telegram credentials for all Telegram nodes.
+
+### 6. Connect the RAG Workflow
 
 Open `Execute — RAG Answer Processing` in the main workflow and select the imported RAG workflow.
 
 Make sure the RAG workflow has its PostgreSQL and Cohere credentials configured.
 
-### 6. Configure Error Handling
+### 7. Configure Error Handling
 
-Assign `AI Support Desk — Error Handler` in the main workflow's Error Workflow settings.
+Open the main workflow settings and assign `AI Support Desk — Error Handler` as the Error Workflow.
 
 Configure Telegram credentials and Chat ID in the Error Handler.
 
-### 7. Configure the Webhook
+### 8. Configure the Webhook
+
+The exported workflow uses the demonstration path:
+
+`support-ticket-intake-demo`
 
 Configure the Webhook URL and suitable authentication for your environment.
 
 Do not expose an unauthenticated webhook publicly. Add appropriate authentication and access controls before using it outside a trusted test environment.
 
-Publish or activate the main workflow according to your n8n version.
+Publish or activate the workflows according to your n8n version and deployment configuration.
 
 ## Human Review
 
@@ -254,6 +334,13 @@ Automatic approval buttons and Telegram callback processing are not implemented.
 - The PostgreSQL knowledge base must be populated with documents and embeddings.
 - The RAG sub-workflow must be selected after import.
 - The Error Handler must be assigned in the main workflow settings.
+- Do not expose an unauthenticated webhook to the public internet.
+
+## Validation Status
+
+The main ticket intake and RAG processing paths have been tested during development, including successful answer generation and insufficient-evidence fallback handling.
+
+The Error Handler workflow is configured, but its automatic triggering should be verified in the target n8n environment using an actual failed execution.
 
 ## Project Status
 
