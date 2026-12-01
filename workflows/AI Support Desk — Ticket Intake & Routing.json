@@ -1,0 +1,1191 @@
+{
+  "name": "AI Support Desk — Ticket Intake & Routing",
+  "nodes": [
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"message\": {\n      \"type\": \"string\"\n    },\n    \"category\": {\n      \"type\": \"string\"\n    },\n    \"priority\": {\n      \"type\": \"string\"\n    },\n    \"summary\": {\n      \"type\": \"string\"\n    },\n    \"customer\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"name\": {\n          \"type\": [\"string\", \"null\"]\n        },\n        \"email\": {\n          \"type\": [\"string\", \"null\"]\n        },\n        \"phone\": {\n          \"type\": [\"string\", \"null\"]\n        }\n      },\n      \"required\": [\n        \"name\",\n        \"email\",\n        \"phone\"\n      ]\n    }\n  },\n  \"required\": [\n    \"message\",\n    \"category\",\n    \"priority\",\n    \"summary\",\n    \"customer\"\n  ]\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [-1568, 496],
+      "id": "fec1fd54-fe25-4071-8018-7c384dc0cf21",
+      "name": "Structured Output Parser"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-20b",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [-1888, 496],
+      "id": "722d15ac-184c-4c82-a9c5-c0400a3fc442",
+      "name": "Groq Chat Model"
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "=\n{{\n  (() => {\n    const escapeHtml = (value) =>\n      String(value ?? '')\n        .replace(/&/g, '&amp;')\n        .replace(/</g, '&lt;')\n        .replace(/>/g, '&gt;');\n\n    const answer = String($json.answer ?? '')\n      .replace(/\\s*\\[([^\\]]+)\\]/g, '\\nИсточник: $1');\n\n    return (\n      '<b>📝 AI ANSWER — ОЖИДАЕТ ПРОВЕРКИ</b>\\n\\n' +\n      '<b>Ticket ID:</b> ' + escapeHtml($json.ticket_id) + '\\n' +\n      '<b>Приоритет:</b> ' + escapeHtml($json.priority) + '\\n' +\n      '<b>Категория:</b> ' + escapeHtml($json.category) + '\\n' +\n      '<b>Клиент:</b> ' + escapeHtml($json.name || 'Не указан') + '\\n' +\n      '<b>Email:</b> ' + escapeHtml($json.email || 'Не указан') + '\\n\\n' +\n      '<b>ОБРАЩЕНИЕ:</b>\\n' + escapeHtml($json.message) + '\\n\\n' +\n      '<b>ПОДГОТОВЛЕННЫЙ ОТВЕТ:</b>\\n' + escapeHtml(answer) + '\\n\\n' +\n      'Проверьте ответ и вручную обновите статус согласования в Google Sheets.'\n    );\n  })()\n}}\n",
+        "additionalFields": {
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [480, 128],
+      "id": "10a21068-d19d-49e2-a134-9b00c8b98764",
+      "name": "Telegram — AI Answer Review",
+      "webhookId": "0e084655-de7f-48b1-8bc5-9ea9a61d2df7"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "support-ticket-intake-demo",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [-1968, 288],
+      "id": "500b2486-9fb0-4fd3-a5f3-9496c42b0d2c",
+      "name": "Webhook — Receive Ticket",
+      "webhookId": "15775731-4ec6-4a57-aadc-2e917f012352"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.body.message }}",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "Ты классифицируешь сообщения пользователей.\n\nВерни результат строго в соответствии со схемой Output Parser.\n\nНужно определить:\n\n- message — исходное сообщение пользователя без изменений.\n- category — категория обращения.\n- priority — приоритет обращения.\n- summary — краткое содержание проблемы.\n- customer — данные пользователя, если они указаны.\n\nДля category используй ТОЛЬКО одно из значений:\n- payment\n- delivery\n- account\n- technical\n- other\n\nПравила классификации category:\n\n- payment — вопросы о списании денег, оплате, возврате денег, ошибках платежа.\n- delivery — вопросы о доставке, курьере, сроках доставки или местонахождении заказа после отправки.\n- account — вопросы об аккаунте, регистрации, пароле или личном кабинете.\n- technical — технические ошибки и неисправности сервиса.\n- other — если обращение не подходит ни под одну категорию.\n\nЕсли сообщение содержит одновременно несколько проблем, выбирай категорию основной проблемы.\n\nДля priority используй ТОЛЬКО одно из значений:\n- low\n- medium\n- high\n\nПравила определения priority:\n\n- high — деньги списаны или потеряны, серьёзная ошибка, заблокирован аккаунт, заказ сильно просрочен или ситуация требует срочного вмешательства.\n- medium — обычная проблема с заказом, доставкой или сервисом, которая требует ответа, но не является критической.\n- low — общий вопрос, инструкция, справочная информация или незначительная просьба.\n\nЕсли ситуация требует немедленного вмешательства или клиент явно указывает на срочность, выбирай high.\n\nНе придумывай данные пользователя.\n\nЕсли имя, email или телефон отсутствуют, используй null.\n\nНе добавляй пояснений, Markdown или текста вне требуемой структуры."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [-1744, 288],
+      "id": "91a69754-6b6b-4097-8e4a-fb755bc0d86e",
+      "name": "AI — Classify Ticket"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.output.category }}",
+                    "rightValue": "payment",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "76cd6aea-5798-4e12-9a46-036b124c5a5b"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "b46c4e6f-14f2-44c4-ad70-469c627089cb",
+                    "leftValue": "={{ $json.output.category }}",
+                    "rightValue": "delivery",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "d8a82135-a997-4f47-b6a3-39b00a5a1f39",
+                    "leftValue": "={{ $json.output.category }}",
+                    "rightValue": "account",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "25d339d5-64d7-402a-bede-81647be9f119",
+                    "leftValue": "={{ $json.output.category }}",
+                    "rightValue": "technical",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "72f08c8d-dd42-403d-9351-4ab252eac940",
+                    "leftValue": "={{ $json.output.category }}",
+                    "rightValue": "other",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",                    
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [-1376, 304],
+      "id": "0eb679c2-ba97-44f8-b9f1-4109521946a0",
+      "name": "Route — Category"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "bc1ae0c5-78b9-43d4-80d3-fffc2d2f5f03",
+              "name": "category_status",
+              "value": "unrecognized",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [-1232, 480],
+      "id": "8f0d2f31-2276-48d3-9261-c327523bbdbc",
+      "name": "Mark — Unrecognized Category"
+    },
+    {
+      "parameters": {
+        "numberInputs": 6
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [-1072, 304],
+      "id": "340c4a73-3ade-4ba5-8657-eb4b656b01ac",
+      "name": "Merge — Category Routes"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d0be5404-75db-47e1-9008-87dab8303595",
+              "name": "date",
+              "value": "={{ $now.toFormat('dd.MM.yyyy HH:mm:ss') }}",
+              "type": "string"
+            },
+            {
+              "id": "1f42c9ab-8576-4a7f-a5fe-8a0f76a42ba7",
+              "name": "name",
+              "value": "={{ $json.output.customer.name ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "955d66da-fcda-4a73-9105-a3b730f8b9fa",
+              "name": "email",
+              "value": "={{ $json.output.customer.email ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "495f8d79-397c-4210-8ece-75a773fef045",
+              "name": "phone",
+              "value": "={{ $json.output.customer.phone ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "25f2fe11-7be9-4482-a14b-ea1db2b2d520",
+              "name": "category",
+              "value": "={{ $json.output.category }}",
+              "type": "string"
+            },
+            {
+              "id": "8c80f56b-2bed-45b1-9791-e1a4dfb572ab",
+              "name": "priority",
+              "value": "={{ $json.output.priority }}",
+              "type": "string"
+            },
+            {
+              "id": "81d2ecfe-d983-4bef-be78-fceb3471aee9",
+              "name": "summary",
+              "value": "={{ $json.output.summary }}",
+              "type": "string"
+            },
+            {
+              "id": "4a777b10-21c8-4493-9fdb-7a5e6e7f646a",
+              "name": "message",
+              "value": "={{ $json.output.message }}",
+              "type": "string"
+            },
+            {
+              "id": "47fcab4a-e8d9-4de9-b57b-1f64a77881cd",
+              "name": "category_status",
+              "value": "={{ $json.category_status ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "bc3b488e-a79b-46ea-ad3e-7a90bc1b3324",
+              "name": "ticket_id",
+              "value": "={{ $execution.id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [-912, 368],
+      "id": "ad17748b-4799-44ed-ab9d-0313236512cd",
+      "name": "Prepare — Ticket Data"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit?gid=0#gid=0",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Tickets",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "date",
+              "displayName": "date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "priority",
+              "displayName": "priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "summary",
+              "displayName": "summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "category_status",
+              "displayName": "category_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "handlingExtraData": "ignoreIt"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [-736, 352],
+      "id": "c91de7b3-cf1d-4540-981a-4564a70d1d23",
+      "name": "Google Sheets — Create Ticket"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.output.priority }}",
+                    "rightValue": "high",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "ce33200d-eaae-4f4b-ac0d-a5b953c6ec27"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "16a79580-25d9-4872-a8fa-09d1ea5bed67",
+                    "leftValue": "={{ $json.output.priority }}",
+                    "rightValue": "medium",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "11b040f9-9611-44c1-a9f1-8e80f7b975fa",
+                    "leftValue": "={{ $json.output.priority }}",
+                    "rightValue": "low",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [-576, 512],
+      "id": "62372f62-d0f3-4bce-a52c-49ef2a62817a",
+      "name": "Route — Priority"
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "=🔴 СРОЧНОЕ ОБРАЩЕНИЕ\n\nКатегория: {{ $json.category }}\nПриоритет: {{ $json.priority }}\n\nПроблема:\n{{ $json.summary }}\n\nКлиент:\nИмя: {{ $json.name }}\nEmail: {{ $json.email }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [-368, 432],
+      "id": "64a5f12e-c301-45e6-822e-98dc34f722d3",
+      "name": "Telegram — High Priority Alert",
+      "webhookId": "63fbb12a-42be-43da-b2e5-113af7fcfdaf"
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "=🟡 ОБРАЩЕНИЕ\n\nКатегория: {{ $json.category }}\nПриоритет: {{ $json.priority }}\n\nПроблема:\n{{ $json.summary }}\n\nКлиент:\nИмя: {{ $json.name }}\nEmail: {{ $json.email }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [-192, 592],
+      "id": "5818f01d-b2fb-4fcd-a671-ac242515fcbc",
+      "name": "Telegram — Medium Priority Alert",
+      "webhookId": "63fbb12a-42be-43da-b2e5-113af7fcfdaf"
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{  '⚠️ ВНИМАНИЕ: НЕИЗВЕСТНЫЙ ПРИОРИТЕТ\\n\\n' +  'Приоритет: ' + ($json.output?.priority ?? 'не указан') + '\\n' +  'Категория: ' + ($json.output?.category ?? 'не указана') + '\\n' +  'Клиент: ' + ($json.output?.customer?.name ?? 'не указан') + '\\n' +  'Email: ' + ($json.output?.customer?.email ?? 'не указан') + '\\n' +  'Телефон: ' + ($json.output?.customer?.phone ?? 'не указан') + '\\n\\n' +  'Проблема: ' + ($json.output?.summary ?? 'нет описания') + '\\n\\n' +  'Исходное сообщение:\\n' + ($json.output?.message ?? 'нет сообщения')}}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [-416, 720],
+      "id": "97fdda65-3d18-4a86-b996-3030cfb6a103",
+      "name": "Telegram — Unknown Priority Alert",
+      "webhookId": "fdf50451-4146-4c51-a532-cb85b41bdf13"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "0dk0Q1iywC6HVURN",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/0dk0Q1iywC6HVURN",
+          "cachedResultName": "RAG — 02 Retrieval Test"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [-544, 272],
+      "id": "113a7a11-65b9-4b92-ac65-0a88497def91",
+      "name": "Execute — RAG Answer Processing"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "adaf4132-a6c2-4d30-9012-27bcd91c7e60",
+              "name": "ticket_id",
+              "value": "={{ String($json.original_request.ticket_id) }}",
+              "type": "string"
+            },
+            {
+              "id": "cb5dbf4c-2fcb-4809-8789-e832ea6693f4",
+              "name": "answer",
+              "value": "={{ $json.answer }}",
+              "type": "string"
+            },
+            {
+              "id": "4fcda3d2-7127-41b1-9039-9a30cd260c6e",
+              "name": "answer_status",
+              "value": "={{ $json.answer_status }}",
+              "type": "string"
+            },
+            {
+              "id": "d9a34513-8edc-4f2b-8348-f6596c1780a4",
+              "name": "retrieved_count",
+              "value": "={{ $json.retrieved_count }}",
+              "type": "number"
+            },
+            {
+              "id": "4a70baa7-b9ce-40a4-91a2-a2352b300815",
+              "name": "approval_status",
+              "value": "={{ $json.answer_status === 'answered' ? 'pending' : 'manual_required' }}",
+              "type": "string"
+            },
+            {
+              "id": "882495f3-84c2-40d7-955f-4f2d007ec39e",
+              "name": "reviewed_at",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "a5cab5dc-0479-47e0-a08f-7b5d74e5448e",
+              "name": "reviewer_id",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [-368, 256],
+      "id": "172fbca0-e03f-4970-8343-da1da98569e6",
+      "name": "Prepare — Ticket Update"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "AI Support Desk — Tickets",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Tickets",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": ["ticket_id"],
+          "schema": [
+            {
+              "id": "date",
+              "displayName": "date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "priority",
+              "displayName": "priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "summary",
+              "displayName": "summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "category_status",
+              "displayName": "category_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ticket_id",
+              "displayName": "ticket_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "answer",
+              "displayName": "answer",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "answer_status",
+              "displayName": "answer_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "retrieved_count",
+              "displayName": "retrieved_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [-192, 272],
+      "id": "c0acbc3a-0484-4e7b-bbc1-f021751c4fb1",
+      "name": "Google Sheets — Update Ticket"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9d2dc702-e976-4d71-af15-6253bed80f8d",
+              "name": "ticket_id",
+              "value": "={{ $(\"Execute — RAG Answer Processing\").first().json.original_request.ticket_id }}",
+              "type": "string"
+            },
+            {
+              "id": "50239887-00c7-4a0b-b6ce-c944259442ab",
+              "name": "category",
+              "value": "={{ $(\"Execute — RAG Answer Processing\").first().json.original_request.output.category }}",
+              "type": "string"
+            },
+            {
+              "id": "30a93c40-5046-4027-9ddd-a823238a23aa",
+              "name": "priority",
+              "value": "={{ $(\"Execute — RAG Answer Processing\").first().json.original_request.output.priority }}",
+              "type": "string"
+            },
+            {
+              "id": "619626b5-b9d3-4af3-bd08-86da983b00c1",
+              "name": "name",
+              "value": "={{ $(\"Execute — RAG Answer Processing\").first().json.original_request.name ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "b9028526-deff-46c9-ab31-e8711cd979eb",
+              "name": "email",
+              "value": "={{ $(\"Execute — RAG Answer Processing\").first().json.original_request.email ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "e35b063f-ef04-4e83-abee-4a89a7289185",
+              "name": "phone",
+              "value": "={{ $(\"Execute — RAG Answer Processing\").first().json.original_request.phone ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "006439d9-8ef8-43d8-b74a-f389b4ac190a",
+              "name": "summary",
+              "value": "={{ $(\"Execute — RAG Answer Processing\").first().json.original_request.output.summary }}",
+              "type": "string"
+            },
+            {
+              "id": "cffd8440-f972-4952-92c1-9984c65127f2",
+              "name": "message",
+              "value": "={{ $(\"Execute — RAG Answer Processing\").first().json.original_request.output.message }}",
+              "type": "string"
+            },
+            {
+              "id": "b136f7bd-a324-4a43-a4cc-b2a57371bb98",
+              "name": "answer",
+              "value": "={{ $(\"Execute — RAG Answer Processing\").first().json.answer }}",
+              "type": "string"
+            },
+            {
+              "id": "dde57ee9-5666-4d8a-977c-b7175555026b",
+              "name": "answer_status",
+              "value": "={{ $(\"Execute — RAG Answer Processing\").first().json.answer_status }}",
+              "type": "string"
+            },
+            {
+              "id": "a52baf3f-fd1a-48b2-9987-496ff65a26af",
+              "name": "approval_status",
+              "value": "={{ $('Google Sheets — Update Ticket').first().json.approval_status }}",
+              "type": "string"
+            },
+            {
+              "id": "a00887df-a1e7-4709-b322-866a7d00772c",
+              "name": "retrieved_count",
+              "value": "={{ Number($(\"Execute — RAG Answer Processing\").first().json.retrieved_count) }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [32, 272],
+      "id": "afe6cf75-1786-4bce-9e17-a5e7d3a391dc",
+      "name": "Prepare — Approval Context"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.approval_status }}",
+                    "rightValue": "pending",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "bcb6e6cb-b9ab-4197-8c79-3b9e8ca1cfb8"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "bf771cb0-d0eb-4915-ae75-9b85c9de59d8",
+                    "leftValue": "={{ $json.approval_status }}",
+                    "rightValue": "manual_required",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [256, 272],
+      "id": "d9a10162-d7bc-4149-87b0-beb2aeb43086",
+      "name": "Route — Approval Status"
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{\n  (() => {\n    const esc = (value) =>\n      String(value ?? '')\n        .replace(/&/g, '&amp;')\n        .replace(/</g, '&lt;')\n        .replace(/>/g, '&gt;');\n\n    return (\n      '<b>⚠️ ТРЕБУЕТСЯ РУЧНАЯ ОБРАБОТКА</b>\\n\\n' +\n      '<b>Ticket ID:</b> ' + esc($json.ticket_id) + '\\n' +\n      '<b>Приоритет:</b> ' + esc($json.priority) + '\\n' +\n      '<b>Категория:</b> ' + esc($json.category) + '\\n' +\n      '<b>Клиент:</b> ' + esc($json.name || 'Не указан') + '\\n' +\n      '<b>Email:</b> ' + esc($json.email || 'Не указан') + '\\n\\n' +\n      '<b>ОБРАЩЕНИЕ:</b>\\n' + esc($json.message) + '\\n\\n' +\n      '<b>ПОЧЕМУ НУЖЕН СОТРУДНИК:</b>\\n' +\n      'В базе знаний недостаточно информации для достоверного ответа.\\n\\n' +\n      '<b>Сообщение RAG:</b>\\n' + esc($json.answer) + '\\n\\n' +\n      'Откройте заявку в Google Sheets и обработайте её вручную.'\n    );\n  })()\n}}\n",
+        "additionalFields": {
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [496, 352],
+      "id": "cb260b41-c03b-4913-bfd8-b255eeed780a",
+      "name": "Telegram — Manual Handling Alert",
+      "webhookId": "0e084655-de7f-48b1-8bc5-9ea9a61d2df7"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI — Classify Ticket",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI — Classify Ticket",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook — Receive Ticket": {
+      "main": [
+        [
+          {
+            "node": "AI — Classify Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI — Classify Ticket": {
+      "main": [
+        [
+          {
+            "node": "Route — Category",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route — Category": {
+      "main": [
+        [
+          {
+            "node": "Merge — Category Routes",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Merge — Category Routes",
+            "type": "main",
+            "index": 1
+          }
+        ],
+        [
+          {
+            "node": "Merge — Category Routes",
+            "type": "main",
+            "index": 2
+          }
+        ],
+        [
+          {
+            "node": "Merge — Category Routes",
+            "type": "main",
+            "index": 3
+          }
+        ],
+        [
+          {
+            "node": "Merge — Category Routes",
+            "type": "main",
+            "index": 4
+          }
+        ],
+        [
+          {
+            "node": "Mark — Unrecognized Category",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark — Unrecognized Category": {
+      "main": [
+        [
+          {
+            "node": "Merge — Category Routes",
+            "type": "main",
+            "index": 5
+          }
+        ]
+      ]
+    },
+    "Merge — Category Routes": {
+      "main": [
+        [
+          {
+            "node": "Prepare — Ticket Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare — Ticket Data": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets — Create Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets — Create Ticket": {
+      "main": [
+        [
+          {
+            "node": "Execute — RAG Answer Processing",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Route — Priority",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route — Priority": {
+      "main": [
+        [
+          {
+            "node": "Telegram — High Priority Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram — Medium Priority Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [],
+        [
+          {
+            "node": "Telegram — Unknown Priority Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute — RAG Answer Processing": {
+      "main": [
+        [
+          {
+            "node": "Prepare — Ticket Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare — Ticket Update": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets — Update Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets — Update Ticket": {
+      "main": [
+        [
+          {
+            "node": "Prepare — Approval Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare — Approval Context": {
+      "main": [
+        [
+          {
+            "node": "Route — Approval Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route — Approval Status": {
+      "main": [
+        [
+          {
+            "node": "Telegram — AI Answer Review",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram — Manual Handling Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "cb192c7e-b4cb-4e0e-96af-a51c1958ad4f",
+  "nodeGroups": [],
+  "id": "UlhAWjlcRqM7JnmA",
+  "tags": []
+}

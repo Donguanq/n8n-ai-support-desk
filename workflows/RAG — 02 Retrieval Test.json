@@ -1,0 +1,414 @@
+{
+  "name": "RAG — 02 Retrieval Test",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-48, -144],
+      "id": "c8438bf5-7417-47ba-bfef-2a8168272fbd",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "mode": "load",
+        "tableName": "technodom_knowledge",
+        "prompt": "={{ $json.query }}",
+        "topK": 3,
+        "options": {
+          "columnNames": {
+            "values": {}
+          },
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "status",
+                "value": "active"
+              }
+            ]
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStorePGVector",
+      "typeVersion": 1.3,
+      "position": [448, 0],
+      "id": "ac76db6e-6c84-4d33-83c5-a5ca6804154f",
+      "name": "Postgres PGVector Store"
+    },
+    {
+      "parameters": {
+        "modelName": "embed-multilingual-v3.0"
+      },
+      "type": "@n8n/n8n-nodes-langchain.embeddingsCohere",
+      "typeVersion": 1,
+      "position": [432, 208],
+      "id": "6e668666-daab-4188-afac-a35f565975ab",
+      "name": "Embeddings Cohere"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst input = $input.first()?.json ?? {};\n\nconst defaultQuery = \"В каком городе осуществляется доставка?\";\n\nlet query;\n\nif (typeof input.output?.message === 'string') {\n  query = input.output.message.trim();\n} else if (typeof input.message === 'string') {\n  query = input.message.trim();\n} else if (typeof input.query === 'string') {\n  query = input.query.trim();\n} else if (Object.keys(input).length === 0) {\n  query = defaultQuery;\n} else {\n  throw new Error(\n    'Не найден текст вопроса: ожидалось output.message, message или query.'\n  );\n}\n\nif (!query) {\n  throw new Error('Текст вопроса пустой.');\n}\n\nreturn [\n  {\n    json: {\n      query,\n      original_request: input\n    }\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [224, 0],
+      "id": "9db1cbc7-e24a-4d3a-a4e0-8d38ef267eff",
+      "name": "Build Query"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst request = $('Build Query').first().json;\n\nconst query = request.query;\nconst originalRequest = request.original_request ?? {};\n\nconst results = $input.all();\n\nconst passages = results\n  .map((item, index) => {\n    const document = item.json.document ?? {};\n    const content = document.pageContent ?? '';\n    const metadata = document.metadata ?? {};\n\n    if (!content.trim()) {\n      return null;\n    }\n\n    const source = metadata.source ?? 'unknown';\n\n    return `[${index + 1}] Источник: ${source}\\n${content.trim()}`;\n  })\n  .filter(Boolean);\n\nreturn [\n  {\n    json: {\n      query,\n      context: passages.join('\\n\\n---\\n\\n'),\n      retrieved_count: passages.length,\n      original_request: originalRequest\n    }\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [816, 0],
+      "id": "fa3b80cd-5257-462a-abdd-15510543bca0",
+      "name": "Build Context"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-120b",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [1632, -272],
+      "id": "450332ed-a4ff-471e-a82a-87ac6f56cb46",
+      "name": "Groq Chat Model"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=\nТы — помощник службы поддержки интернет-магазина ТехноДом.\n\nОтвечай на русском языке. Используй только факты из переданного контекста. Не придумывай условия, цены, сроки или правила.\n\nЕсли в контексте нет достаточной информации для ответа, прямо скажи об этом и не пытайся угадать.\n\nОтвечай кратко и понятно. Если используешь сведения из документа, укажи название его источника в конце ответа в квадратных скобках, например [payment.txt].\n\nВопрос клиента:\n{{ $('Build Context').first().json.query }}\n\nКонтекст базы знаний:\n{{ $('Build Context').first().json.context }}\n",
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [1632, -112],
+      "id": "f609c82f-7b02-4ae0-a638-b221e472bc62",
+      "name": "Generate Answer"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-120b",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [1040, 176],
+      "id": "33640fb5-34c0-4e2f-b4a0-4089bc5d42ec",
+      "name": "Groq Chat Model1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "4f0e5627-2364-4e70-a46c-681514c01755",
+              "leftValue": "={{ $json.text }}",
+              "rightValue": "ANSWERABLE",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [1408, 0],
+      "id": "9f2ea320-a842-44e8-b933-4e5e898dd200",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f50deb38-25e9-46c3-8cc9-e42dc76c449e",
+              "name": "text",
+              "value": "В базе знаний недостаточно информации, чтобы достоверно ответить на этот вопрос. Пожалуйста, обратитесь к сотруднику поддержки для уточнения.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [1632, 96],
+      "id": "9c2bad4c-d749-40f7-b773-77357c43384c",
+      "name": "Fallback Answer"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=\nТы проверяешь, содержит ли контекст достаточно информации для ответа на вопрос клиента.\n\nВерни ANSWERABLE, только если контекст содержит прямые факты, достаточные для ответа.\n\nВерни UNANSWERABLE, если нужного факта нет и для ответа пришлось бы что-то предполагать.\n\nПравила:\n- Отсутствие упоминания не означает запрет или разрешение.\n- Не считай список вариантов исчерпывающим, если контекст прямо этого не утверждает.\n- Используй только предоставленный контекст.\n- Если сомневаешься, верни UNANSWERABLE.\n\nВерни ровно одно слово: ANSWERABLE или UNANSWERABLE. Без пояснений и знаков препинания.\n\nВопрос:\n{{ $json.query }}\n\nКонтекст:\n{{ $json.context }}\n",
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [1040, 0],
+      "id": "a985e613-d879-4c87-b07d-eee13e550053",
+      "name": "Check Evidence"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "3d37a73c-797f-44b8-8fef-c8124d227527",
+              "name": "query",
+              "value": "={{ $('Build Context').first().json.query }}",
+              "type": "string"
+            },
+            {
+              "id": "7f23d4d0-8720-4b00-a4f2-17301029e08f",
+              "name": "answer",
+              "value": "={{ $json.text }}",
+              "type": "string"
+            },
+            {
+              "id": "6214d691-9afd-49fb-823f-ebc8fbf5ae4b",
+              "name": "answer_status",
+              "value": "answered",
+              "type": "string"
+            },
+            {
+              "id": "aaddd2fb-1373-4fac-b64b-1e797fa7e73b",
+              "name": "retrieved_count",
+              "value": "={{ Number($('Build Context').first().json.retrieved_count) }}",
+              "type": "number"
+            },
+            {
+              "id": "6a8bb2a7-97e0-48d7-813f-5637e2b99d30",
+              "name": "original_request",
+              "value": "={{ $('Build Context').first().json.original_request }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [2000, -112],
+      "id": "90dc8e81-1c19-4aed-aab0-462b0ecead39",
+      "name": "Prepare RAG Success"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "481578c3-61ca-4bdf-b36a-bf87dc341c91",
+              "name": "query",
+              "value": "={{ $('Build Context').first().json.query }}",
+              "type": "string"
+            },
+            {
+              "id": "10cb97ae-f065-4a5f-bc3e-fcde9bde39c9",
+              "name": "answer",
+              "value": "={{ $json.text }}",
+              "type": "string"
+            },
+            {
+              "id": "76b08464-2ed0-42db-a02c-53ee92010ca2",
+              "name": "answer_status",
+              "value": "needs_human",
+              "type": "string"
+            },
+            {
+              "id": "05aab5e4-8efc-466a-903f-6fc33b7f4882",
+              "name": "retrieved_count",
+              "value": "={{ Number($('Build Context').first().json.retrieved_count) }}",
+              "type": "number"
+            },
+            {
+              "id": "dcb890a0-2f16-4cd8-9834-78df69151834",
+              "name": "original_request",
+              "value": "={{ $('Build Context').first().json.original_request }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [1856, 96],
+      "id": "93b14024-4937-4261-812a-c53cf1754518",
+      "name": "Prepare RAG Fallback"
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [-64, 80],
+      "id": "cd2841ff-05b5-40c9-978c-7cca81eefa16",
+      "name": "When Executed by Another Workflow"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Build Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Cohere": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Postgres PGVector Store",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Query": {
+      "main": [
+        [
+          {
+            "node": "Postgres PGVector Store",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres PGVector Store": {
+      "main": [
+        [
+          {
+            "node": "Build Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Context": {
+      "main": [
+        [
+          {
+            "node": "Check Evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Generate Answer",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Check Evidence",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Generate Answer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fallback Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Evidence": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Answer": {
+      "main": [
+        [
+          {
+            "node": "Prepare RAG Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback Answer": {
+      "main": [
+        [
+          {
+            "node": "Prepare RAG Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Build Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "915d6cf4-3b96-417d-b4c4-8aa2e5156c24",
+  "nodeGroups": [],
+  "id": "0dk0Q1iywC6HVURN",
+  "tags": []
+}

@@ -1,0 +1,51 @@
+{
+  "name": "AI Support Desk — Error Handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "id": "95ffaf29-a4ab-4a26-9abe-7b6e560b9b75",
+      "name": "Error Trigger"
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{\n  (() => {\n    const data = $json ?? {};\n    const execution = data.execution ?? {};\n    const trigger = data.trigger ?? {};\n    const error = execution.error ?? trigger.error?.cause ?? trigger.error ?? {};\n\n    const esc = (value) =>\n      String(value ?? 'Не указано')\n        .replace(/&/g, '&amp;')\n        .replace(/</g, '&lt;')\n        .replace(/>/g, '&gt;');\n\n    return (\n      '<b>🚨 AI SUPPORT DESK — WORKFLOW ERROR</b>\\n\\n' +\n      '<b>Workflow:</b> ' + esc(data.workflow?.name) + '\\n' +\n      '<b>Последняя нода:</b> ' + esc(execution.lastNodeExecuted) + '\\n' +\n      '<b>Execution ID:</b> ' + esc(execution.id) + '\\n\\n' +\n      '<b>Ошибка:</b>\\n' +\n      esc(error.message ?? trigger.message) + '\\n\\n' +\n      '<b>Execution URL:</b>\\n' +\n      esc(execution.url)\n    );\n  })()\n}}",
+        "additionalFields": {
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [224, 0],
+      "id": "dab23a25-a561-4834-9076-347b055b403f",
+      "name": "Telegram — Error Notification",
+      "webhookId": "887915ab-25d3-4207-9b61-b265585756e4"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Telegram — Error Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "e4beec94-bb2b-48b4-9e24-f3fe51592d84",
+  "nodeGroups": [],
+  "id": "liC1iBHgBOznz7Kz",
+  "tags": []
+}
